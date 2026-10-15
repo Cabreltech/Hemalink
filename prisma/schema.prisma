@@ -1,0 +1,445 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum Role {
+  HOSPITAL
+  DONOR
+  RIDER
+  STAFF
+  ADMIN
+}
+
+enum BloodUnitStatus {
+  IN_STOCK
+  RESERVED
+  IN_TRANSIT
+  USED
+  EXPIRED
+  DISCARDED
+}
+
+enum ScanAction {
+  IN // bag arrived at hospital
+  OUT // bag left (used or transferred)
+  TRANSFER_OUT // bag left for another hospital
+  TRANSFER_IN // bag arrived from another hospital
+  ADJUST // correction
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BloodType {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+}
+
+enum BikeStatus {
+  AVAILABLE
+  ON_RIDE
+  MAINTENANCE
+  RETIRED
+}
+
+enum PaymentMethod {
+  MTN_MOMO
+  ORANGE_MONEY
+  CASH
+  SIMULATED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum TransactionType {
+  RIDE_CHARGE // hospital pays for a ride
+  SUBSCRIPTION // hospital monthly subscription
+  SELF_TRANSPORT // donor self-transport platform fee
+  ADJUSTMENT // manual correction by admin
+}
+
+enum SubscriptionStatus {
+  TRIAL // free period (proof of concept)
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum RiderStatus {
+  OFFLINE
+  AVAILABLE
+  ON_RIDE
+}
+
+enum RequestUrgency {
+  EMERGENCY
+  URGENT
+  ROUTINE
+}
+
+enum RequestStatus {
+  PENDING
+  MATCHED_DONOR
+  MATCHED_TRANSFER
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+  FAILED
+}
+
+enum TransportMode {
+  RIDER_DONOR_PICKUP // Rider picks blood from donor's location
+  RIDER_HOSPITAL_TRANSFER // Rider moves blood hospital → hospital
+  DONOR_SELF // Donor brings blood themselves
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  role          Role
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Role-specific profiles
+  hospital Hospital?
+  donor    Donor?
+  rider    Rider?
+  staff    Staff?
+
+  documents Document[]
+
+  // Scanning relations
+  scans BloodInventoryScan[] @relation("ScannedBy")
+
+  @@index([email])
+}
+
+model Hospital {
+  id            String             @id @default(cuid())
+  userId        String             @unique
+  name          String
+  address       String
+  city          String
+  phone         String
+  licenseNumber String
+  latitude      Float?
+  longitude     Float?
+  status        VerificationStatus @default(PENDING)
+  rejectionNote String?
+  createdAt     DateTime           @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Hospital operations
+  bloodUnits       BloodUnit[]
+  scans            BloodInventoryScan[]
+  outgoingRequests BloodRequest[]       @relation("RequestingHospital")
+  incomingRequests BloodRequest[]       @relation("SourceHospital")
+  transactions     Transaction[]
+  subscription     Subscription?
+
+  @@index([status])
+}
+
+model Donor {
+  id            String             @id @default(cuid())
+  userId        String             @unique
+  fullName      String
+  bloodType     BloodType
+  dateOfBirth   DateTime
+  address       String
+  city          String
+  phone         String
+  latitude      Float?
+  longitude     Float?
+  available     Boolean            @default(true)
+  status        VerificationStatus @default(PENDING)
+  rejectionNote String?
+  createdAt     DateTime           @default(now())
+
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedRequests BloodRequest[] @relation("AssignedDonor")
+
+  @@index([bloodType, status])
+}
+
+model Rider {
+  id            String      @id @default(cuid())
+  userId        String      @unique
+  fullName      String
+  phone         String
+  licenseNumber String
+  employeeId    String      @unique
+  hiredAt       DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+  active        Boolean     @default(true)
+  status        RiderStatus @default(OFFLINE)
+  latitude      Float?
+  longitude     Float?
+  lastSeenAt    DateTime?
+
+  bikeId String? @unique
+  bike   Bike?   @relation(fields: [bikeId], references: [id])
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shifts    RiderShift[]
+  locations RiderLocation[]
+  requests  BloodRequest[]
+
+  @@index([active])
+}
+
+model Bike {
+  id           String     @id @default(cuid())
+  code         String     @unique // "HL-BIKE-001"
+  model        String
+  coldBoxId    String     @unique
+  coldBoxModel String
+  status       BikeStatus @default(AVAILABLE)
+  purchasedAt  DateTime
+  active       Boolean    @default(true)
+
+  rider Rider?
+
+  @@index([status])
+}
+
+model RiderShift {
+  id        String    @id @default(cuid())
+  riderId   String
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  notes     String?
+
+  rider Rider @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, startedAt])
+}
+
+model RiderLocation {
+  id         String   @id @default(cuid())
+  riderId    String
+  latitude   Float
+  longitude  Float
+  recordedAt DateTime @default(now())
+
+  rider Rider @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, recordedAt])
+}
+
+model Staff {
+  id        String @id @default(cuid())
+  userId    String @unique
+  fullName  String
+  phone     String
+  staffRole String // "accountant", "secretary", "ops"
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BloodRequest {
+  id            String         @id @default(cuid())
+  requestCode   String         @unique
+  hospitalId    String
+  bloodType     BloodType
+  unitsNeeded   Int            @default(1)
+  urgency       RequestUrgency
+  status        RequestStatus  @default(PENDING)
+  transportMode TransportMode?
+  notes         String?
+
+  // Pickup / dropoff
+  pickupLatitude   Float?
+  pickupLongitude  Float?
+  dropoffLatitude  Float?
+  dropoffLongitude Float?
+
+  // Cost (100% Hemalink)
+  distanceKm        Float?
+  transportCostFcfa Int?
+  baseFeeFcfa       Int?
+  totalFcfa         Int?
+
+  // Assigned donor (if matched) — no phone exposed to hospital
+  assignedDonorId String?
+  assignedDonor   Donor?  @relation("AssignedDonor", fields: [assignedDonorId], references: [id])
+
+  // Assigned rider
+  assignedRiderId String?
+  assignedRider   Rider?  @relation(fields: [assignedRiderId], references: [id])
+
+  // Referral (if sourced from another hospital)
+  sourceHospitalId String?
+  sourceHospital   Hospital? @relation("SourceHospital", fields: [sourceHospitalId], references: [id])
+
+  createdAt    DateTime  @default(now())
+  dispatchedAt DateTime?
+  deliveredAt  DateTime?
+
+  // Queueing
+  queuedAt    DateTime?
+  queueReason String? // "no_free_rider", "no_stock", etc.
+
+  // Live tracking
+  currentRiderLat Float?
+  currentRiderLng Float?
+  currentRiderAt  DateTime?
+
+  // Pickup confirmation
+  pickupBarcode      String? // scanned at pickup
+  pickupConfirmedAt  DateTime?
+  dropoffBarcode     String? // scanned at dropoff
+  dropoffConfirmedAt DateTime?
+
+  // Alerting
+  alertStartedAt      DateTime?
+  alertAcknowledgedBy String? // user id who accepted
+  alertAcknowledgedAt DateTime?
+
+  hospital     Hospital      @relation("RequestingHospital", fields: [hospitalId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([hospitalId, status])
+  @@index([status, urgency])
+  @@index([assignedRiderId])
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  userId     String
+  type       String // e.g., "national_id", "medical_license", "insurance"
+  fileUrl    String
+  fileName   String
+  uploadedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model BloodUnit {
+  id         String          @id @default(cuid())
+  barcode    String          @unique
+  bloodType  BloodType
+  hospitalId String // current location
+  donorId    String? // optional, if known
+  status     BloodUnitStatus @default(IN_STOCK)
+  scannedAt  DateTime        @default(now())
+  expiresAt  DateTime // scannedAt + 42 days by default
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  hospital Hospital             @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  scans    BloodInventoryScan[]
+
+  @@index([hospitalId, status])
+  @@index([bloodType, status])
+  @@index([expiresAt])
+}
+
+model BloodInventoryScan {
+  id          String     @id @default(cuid())
+  unitId      String
+  hospitalId  String
+  scannedById String // User id of the scanner
+  action      ScanAction
+  notes       String?
+  scannedAt   DateTime   @default(now())
+
+  unit      BloodUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  hospital  Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  scannedBy User      @relation("ScannedBy", fields: [scannedById], references: [id])
+
+  @@index([hospitalId, scannedAt])
+  @@index([unitId])
+}
+
+model Transaction {
+  id         String          @id @default(cuid())
+  reference  String          @unique
+  type       TransactionType
+  amountFcfa Int
+  method     PaymentMethod
+  status     PaymentStatus   @default(PENDING)
+
+  // Who
+  hospitalId String?
+  hospital   Hospital?     @relation(fields: [hospitalId], references: [id])
+  requestId  String?
+  request    BloodRequest? @relation(fields: [requestId], references: [id])
+
+  // External
+  externalRef String? // MTN / Orange transaction ID
+  phoneNumber String? // payer number
+
+  notes     String?
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+
+  @@index([hospitalId, status])
+  @@index([type, status])
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  hospitalId       String             @unique
+  status           SubscriptionStatus @default(TRIAL)
+  monthlyFeeFcfa   Int                @default(40000)
+  trialEndsAt      DateTime
+  currentPeriodEnd DateTime?
+  nextBillingAt    DateTime?
+  cancelledAt      DateTime?
+
+  hospital Hospital              @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  invoices SubscriptionInvoice[]
+
+  @@index([status, nextBillingAt])
+}
+
+model SubscriptionInvoice {
+  id             String    @id @default(cuid())
+  subscriptionId String
+  reference      String    @unique
+  amountFcfa     Int
+  periodStart    DateTime
+  periodEnd      DateTime
+  paidAt         DateTime?
+  transactionId  String?
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+}

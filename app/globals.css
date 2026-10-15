@@ -1,0 +1,60 @@
+@import "mapbox-gl/dist/mapbox-gl.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-white text-slate-800 antialiased;
+    /* Prevent horizontal scroll on all screen sizes */
+    overflow-x: hidden;
+    /* Better text rendering on iPad */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* Smooth tap highlight on iOS/iPad */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Better scroll on iOS */
+  html {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Input & select improvements for touch screens */
+  input, select, textarea {
+    @apply text-base;
+    font-size: 16px; /* Prevents iOS zoom-on-focus */
+  }
+}
+
+@layer utilities {
+  /* Touch-friendly minimum target sizes (44px per Apple HIG) */
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Scrollable containers that work well on iPad */
+  .scroll-ios {
+    -webkit-overflow-scrolling: touch;
+    overflow-y: auto;
+  }
+
+  /* Safe area padding for notched iPads (iPad Pro) */
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Fade in animation for modals and alerts */
+  .animate-fadeIn {
+    animation: fadeIn 0.2s ease-out forwards;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
