@@ -12,6 +12,7 @@
 
 # production
 /build
+/.dist/
 
 # misc
 .DS_Store
@@ -33,6 +34,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# scratch & temp office locks
+# scratch, pitch docs & temp office locks
 scratch/
+Important Documents/
+Hemalink pitch support VF/
 ~$*
